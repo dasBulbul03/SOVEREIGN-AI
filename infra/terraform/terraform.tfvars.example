@@ -1,0 +1,25 @@
+project_name = "sovereign-ai"
+environment  = "dev"
+aws_region   = "ap-south-1"
+
+# FinOps Dev Preset (keep fixed monthly baseline minimal)
+enable_nat_gateway   = false
+enable_vpc_endpoints = false
+enable_rds           = false
+enable_alb_waf       = false
+
+# Graviton ARM64 compute + scale-to-zero AI worker
+app_instance_type         = "t4g.medium"
+app_node_desired_capacity = 1
+ai_instance_type          = "c7g.xlarge"
+ai_node_desired_capacity  = 0
+use_spot_ai_node          = true
+
+# DevSecOps CI/CD
+enable_github_oidc = true
+github_repository  = "dasBulbul03/SOVEREIGN-AI"
+
+# FinOps alerts (set your email before applying)
+monthly_budget_usd    = 15
+anomaly_threshold_usd = 5
+alert_email           = ""
