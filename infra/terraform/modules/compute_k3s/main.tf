@@ -380,6 +380,7 @@ resource "aws_autoscaling_group" "k3s_ai" {
 
 # Optional Modern AWS Edge: Application Load Balancer + AWS WAFv2
 resource "aws_lb" "app" {
+  #checkov:skip=CKV2_AWS_76:AWSManagedRulesKnownBadInputsRuleSet is attached via conditional aws_wafv2_web_acl_association when enable_alb_waf=true
   count                      = var.enable_alb_waf ? 1 : 0
   name                       = "${var.name_prefix}-alb"
   internal                   = false
