@@ -45,6 +45,12 @@ jobs:
       - name: Run quality checks (ruff, mypy, pytest, eslint, tsc, vitest)
         run: npm run check
 
+      - name: Run sandbox-runner unit tests (K8s Job mode & security checks)
+        run: |
+          python3 -m venv /tmp/sandbox-venv
+          /tmp/sandbox-venv/bin/pip install -r sandbox-runner/requirements.txt pytest
+          PYTHONPATH=sandbox-runner /tmp/sandbox-venv/bin/pytest sandbox-runner/test_app.py
+
       - name: Run production build check
         run: npm run build
 
@@ -119,9 +125,28 @@ jobs:
           compact: true
           quiet: true
 
+  kustomize-and-opa-policy-gate:
+    name: Kubernetes Kustomize & OPA Rego Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Conftest (OPA)
+        run: |
+          curl -sSL https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz | tar xz -C /usr/local/bin conftest
+
+      - name: Render Kustomize overlays & enforce SOVEREIGN-AI Rego policies
+        run: |
+          mkdir -p /tmp/rendered
+          kubectl kustomize deploy/k8s/overlays/local-k3d > /tmp/rendered/local-k3d.yaml
+          kubectl kustomize deploy/k8s/overlays/aws-k3s > /tmp/rendered/aws-k3s.yaml
+          kubectl kustomize deploy/monitoring > /tmp/rendered/monitoring.yaml
+          conftest test /tmp/rendered/local-k3d.yaml /tmp/rendered/aws-k3s.yaml --policy deploy/policies/opa/kubernetes.rego
+
   container-build-scan-sign:
     name: Build, Scan, SBOM & Sign (${{ matrix.service }})
-    needs: [app-quality-gate, sast-and-secrets, terraform-iac-security]
+    needs: [app-quality-gate, sast-and-secrets, terraform-iac-security, kustomize-and-opa-policy-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
