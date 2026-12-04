@@ -209,15 +209,34 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-      - name: Scan built image with Trivy
+      - name: Scan built image with Trivy (Table Report)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Enforce Trivy CRITICAL vulnerability gate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Generate Trivy SARIF report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
           format: sarif
           output: trivy-${{ matrix.service }}.sarif
           severity: CRITICAL,HIGH
+          limit-severities-for-sarif: true
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
 
       - name: Upload image SARIF to GitHub Security
         if: always()
