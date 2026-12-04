@@ -104,3 +104,26 @@ terraform apply tfplan
 # FinOps cleanup when finished testing
 terraform destroy
 ```
+
+---
+
+## 5. DevSecOps CI/CD Pipelines (`.github/workflows/`)
+
+Two workflows implement **separation of duties** and **FinOps lifecycle control**:
+
+1. **[`.github/workflows/devsecops-ci.yml`](../../.github/workflows/devsecops-ci.yml)** (runs on every PR & push to `main`):
+   - `app-quality-gate`: runs `npm run check` (`ruff`, `mypy`, `pytest`, `eslint`, `tsc`, `vitest`) and `npm run build`.
+   - `sast-and-secrets`: runs **Gitleaks** secret detection and **Trivy** filesystem SCA/secret scan.
+   - `terraform-iac-security`: runs `terraform fmt -check`, `terraform validate`, **Trivy** config scan, and **Checkov** policy check.
+   - `container-build-scan-sign`: builds ARM64 Graviton images for `frontend`, `backend`, `sandbox-runner`, and `sandbox-runtime`, scans with **Trivy**, generates **SPDX SBOMs** with Syft, and on `main` (when `AWS_CI_ROLE_ARN` is set) pushes immutable tags to **Amazon ECR** via **OIDC** and signs digests with **Cosign**.
+2. **[`.github/workflows/terraform-cd.yml`](../../.github/workflows/terraform-cd.yml)** (manual `workflow_dispatch` with GitHub Environment approval):
+   - Supports `plan`, `apply`, and **`destroy`** (FinOps kill-switch to tear down AWS resources after demos).
+   - Uses a separate `AWS_TERRAFORM_ROLE_ARN` secret so app build pipelines never hold infrastructure-admin permissions.
+   - *Note:* Before running Terraform CD from GitHub Actions runners, configure an S3 remote backend in `versions.tf` so state persists across ephemeral CI runs.
+
+### GitHub Secrets & Variables Needed for Live AWS Publishing
+- **Variables:** `AWS_REGION` (e.g. `ap-south-1`), `ECR_REPO_PREFIX` (e.g. `sovereign-ai-dev`)
+- **Secrets:**
+  - `AWS_CI_ROLE_ARN`: output `github_ci_role_arn` from Terraform (ECR-only OIDC role)
+  - `AWS_TERRAFORM_ROLE_ARN`: separate OIDC role for Terraform `plan`/`apply`/`destroy`
+
