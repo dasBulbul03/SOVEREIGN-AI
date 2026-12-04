@@ -454,8 +454,27 @@ resource "aws_wafv2_web_acl" "app" {
   }
 
   rule {
-    name     = "RateLimitPerIP"
+    name     = "AWSManagedRulesKnownBadInputsRuleSet"
     priority = 2
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name_prefix}-known-bad-inputs"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
+    name     = "RateLimitPerIP"
+    priority = 3
     action {
       block {}
     }
@@ -479,6 +498,21 @@ resource "aws_wafv2_web_acl" "app" {
   }
 
   tags = var.tags
+}
+
+resource "aws_cloudwatch_log_group" "waf" {
+  count             = var.enable_alb_waf ? 1 : 0
+  name              = "aws-waf-logs-${var.name_prefix}"
+  retention_in_days = 365
+  kms_key_id        = var.kms_key_arn
+
+  tags = var.tags
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "app" {
+  count                   = var.enable_alb_waf ? 1 : 0
+  log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
+  resource_arn            = aws_wafv2_web_acl.app[0].arn
 }
 
 resource "aws_wafv2_web_acl_association" "app" {

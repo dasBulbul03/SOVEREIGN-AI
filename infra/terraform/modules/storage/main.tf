@@ -123,6 +123,25 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
+resource "aws_db_parameter_group" "postgres" {
+  count       = var.enable_rds ? 1 : 0
+  name        = "${var.name_prefix}-pg16-params"
+  family      = "postgres16"
+  description = "Audit and query logging parameters for SOVEREIGN-AI PostgreSQL 16"
+
+  parameter {
+    name  = "log_statement"
+    value = "ddl"
+  }
+
+  parameter {
+    name  = "log_min_duration_statement"
+    value = "1000"
+  }
+
+  tags = var.tags
+}
+
 resource "aws_db_instance" "postgres" {
   #checkov:skip=CKV_AWS_157:Multi-AZ is parameterized via var.rds_multi_az (false in FinOps dev preset to avoid 2x RDS cost; set true for prod)
   count                                 = var.enable_rds ? 1 : 0
@@ -140,6 +159,7 @@ resource "aws_db_instance" "postgres" {
   manage_master_user_password           = true
   master_user_secret_kms_key_id         = var.kms_key_arn
   db_subnet_group_name                  = aws_db_subnet_group.postgres[0].name
+  parameter_group_name                  = aws_db_parameter_group.postgres[0].name
   vpc_security_group_ids                = [aws_security_group.rds[0].id]
   publicly_accessible                   = false
   multi_az                              = var.rds_multi_az

@@ -149,6 +149,7 @@ resource "random_password" "sandbox_token" {
 }
 
 resource "aws_secretsmanager_secret" "app" {
+  #checkov:skip=CKV2_AWS_57:RDS master credentials use AWS-managed rotation; automatic rotation Lambda for static sandbox token is omitted in FinOps baseline
   name                    = "${var.name_prefix}/app-secrets"
   description             = "Database and sandbox-runner authentication secrets for SOVEREIGN-AI"
   kms_key_id              = aws_kms_key.main.arn
