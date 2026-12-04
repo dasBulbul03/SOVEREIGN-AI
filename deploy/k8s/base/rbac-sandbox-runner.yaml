@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-runner-sa
+  namespace: sovereign-app
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+---
+# Least-privilege RBAC: sandbox-runner can manage Jobs/ConfigMaps ONLY in sovereign-sandbox
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-job-controller
+  namespace: sovereign-sandbox
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-runner-binding
+  namespace: sovereign-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-runner-sa
+    namespace: sovereign-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-job-controller

@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: PersistentVolumeClaim
+      name: workspace-data
+      namespace: sovereign-app
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: efs-sc
+  - target:
+      kind: Deployment
+      name: ollama
+      namespace: sovereign-ai
+    patch: |-
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value:
+          sovereign.ai/tier: ai-inference
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - key: sovereign.ai/ai-node
+            operator: Exists
+            effect: NoSchedule
+  - target:
+      kind: Deployment
+      name: api-worker
+      namespace: sovereign-app
+    patch: |-
+      - op: add
+        path: /spec/replicas
+        value: 2

@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereign-ingress
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: edge
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereign-app
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: application
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereign-ai
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: ai-inference
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereign-data
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: data
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sovereign-sandbox
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: coding-sandbox
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: sovereign-ai
+    finops.sovereign.ai/cost-center: observability
+    pod-security.kubernetes.io/enforce: baseline

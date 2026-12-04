@@ -1,0 +1,52 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: sovereign-finops-and-image-hygiene
+  annotations:
+    policies.kyverno.io/title: Require Resource Limits, FinOps Labels & Pinned Image Tags
+    policies.kyverno.io/category: SOVEREIGN-AI FinOps
+    policies.kyverno.io/severity: medium
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-finops-labels-and-limits
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["sovereign-*"]
+      validate:
+        message: "All SOVEREIGN-AI pods require app.kubernetes.io/part-of label and explicit CPU/memory requests & limits."
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/part-of: "?*"
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    memory: "?*"
+    - name: disallow-latest-image-tag
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["sovereign-*"]
+      validate:
+        message: "Mutable ':latest' or untagged images are disallowed; pin immutable tags or digests."
+        pattern:
+          spec:
+            containers:
+              - image: "*:*"
+            =(initContainers):
+              - image: "*:*"
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.containers[].image }}"
+                operator: AnyIn
+                value: ["*:latest"]
