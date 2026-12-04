@@ -17,26 +17,36 @@ permissions:
 jobs:
   infracost-pr-estimate:
     name: FinOps Infracost PR Estimate
-    if: github.event_name == 'pull_request' && secrets.INFRACOST_API_KEY != ''
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    env:
-      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
     steps:
+      - name: Check if INFRACOST_API_KEY is configured
+        id: check-infracost
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: echo "enabled=$(test -n "$INFRACOST_API_KEY" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.check-infracost.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Setup Infracost
+        if: steps.check-infracost.outputs.enabled == 'true'
         uses: infracost/actions/setup@v3
         with:
           version: v0.10.x
 
       - name: Generate Infracost JSON
+        if: steps.check-infracost.outputs.enabled == 'true'
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
         run: |
           infracost breakdown --path=infra/terraform \
             --format=json \
             --out-file=/tmp/infracost.json
 
       - name: Post FinOps cost breakdown comment on PR
+        if: steps.check-infracost.outputs.enabled == 'true'
         uses: infracost/actions/comment@v1
         with:
           path: /tmp/infracost.json
@@ -44,27 +54,37 @@ jobs:
 
   terraform-drift-detection:
     name: Scheduled Terraform Drift Detection
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && secrets.AWS_TERRAFORM_ROLE_ARN != ''
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/terraform
     steps:
+      - name: Check if AWS_TERRAFORM_ROLE_ARN is configured
+        id: check-tf-role
+        env:
+          AWS_TERRAFORM_ROLE_ARN: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+        run: echo "enabled=$(test -n "$AWS_TERRAFORM_ROLE_ARN" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.check-tf-role.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Configure AWS credentials via OIDC
+        if: steps.check-tf-role.outputs.enabled == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
 
       - name: Setup Terraform
+        if: steps.check-tf-role.outputs.enabled == 'true'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
 
       - name: Detect infrastructure drift against AWS live state
+        if: steps.check-tf-role.outputs.enabled == 'true'
         id: drift
         run: |
           terraform init
