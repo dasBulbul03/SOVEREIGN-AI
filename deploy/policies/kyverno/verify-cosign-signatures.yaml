@@ -1,0 +1,29 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: sovereign-verify-cosign-ecr-images
+  annotations:
+    policies.kyverno.io/title: Verify Cosign Image Signatures (AWS ECR)
+    policies.kyverno.io/category: SOVEREIGN-AI Supply Chain
+    policies.kyverno.io/severity: high
+spec:
+  # Switch to Enforce after pushing Cosign-signed images from GitHub Actions to ECR
+  validationFailureAction: Audit
+  background: false
+  rules:
+    - name: verify-github-oidc-cosign
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["sovereign-ingress", "sovereign-app", "sovereign-sandbox"]
+      verifyImages:
+        - imageReferences:
+            - "*.dkr.ecr.*.amazonaws.com/sovereign-ai-*/*"
+          attestors:
+            - entries:
+                - keyless:
+                    subject: "https://github.com/dasBulbul03/SOVEREIGN-AI/*"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: https://rekor.sigstore.dev

@@ -1,3 +1,4 @@
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -7,9 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.responses import Response as StarletteResponse
 
-from app.api.routes import auth, health, inference, knowledge, models, security, tasks
+from app.api.routes import auth, health, inference, knowledge, metrics, models, security, tasks
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.metrics import metrics_registry
 
 
 @asynccontextmanager
@@ -63,7 +65,15 @@ async def enforce_origin_and_security_headers(
                 }
             },
         )
+    started = time.perf_counter()
     response = await call_next(request)
+    if request.url.path != "/metrics":
+        metrics_registry.observe_http(
+            request.method,
+            request.url.path,
+            response.status_code,
+            time.perf_counter() - started,
+        )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -93,6 +103,7 @@ async def handle_app_error(_: Request, exc: AppError) -> JSONResponse:
 
 
 app.include_router(health.router, prefix="/api/v1")
+app.include_router(metrics.router)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(models.router, prefix="/api/v1")
 app.include_router(inference.router, prefix="/api/v1")

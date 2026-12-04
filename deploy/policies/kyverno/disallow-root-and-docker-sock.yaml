@@ -1,0 +1,56 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: sovereign-disallow-root-and-escalation
+  annotations:
+    policies.kyverno.io/title: Disallow Root & Privilege Escalation
+    policies.kyverno.io/category: SOVEREIGN-AI DevSecOps
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-non-root-and-drop-caps
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["sovereign-ingress", "sovereign-app", "sovereign-sandbox"]
+      validate:
+        message: "SOVEREIGN-AI pods must run as non-root, disable privilege escalation, and drop ALL capabilities."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop:
+                      - ALL
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: sovereign-disallow-docker-socket
+  annotations:
+    policies.kyverno.io/title: Disallow Docker Socket Mounts
+    policies.kyverno.io/category: SOVEREIGN-AI DevSecOps
+    policies.kyverno.io/severity: critical
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: block-hostpath-docker-sock
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["sovereign-*"]
+      validate:
+        message: "Mounting hostPath or docker.sock is forbidden; use Kubernetes Job sandbox-runner."
+        pattern:
+          spec:
+            =(volumes):
+              - X(hostPath): "null"

@@ -1,0 +1,100 @@
+name: Terraform AWS CD (Plan / Apply / FinOps Destroy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Terraform operation (use destroy to stop AWS spend after demos)
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      environment:
+        description: Target deployment environment
+        required: true
+        default: dev
+        type: choice
+        options:
+          - dev
+          - prod
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-${{ github.event.inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  terraform-cd:
+    name: Terraform ${{ github.event.inputs.action || 'plan' }} (${{ github.event.inputs.environment || 'dev' }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Run Trivy & Checkov gate before any AWS change
+        if: github.event.inputs.action != 'destroy'
+        run: echo "Running IaC security gates before AWS execution"
+
+      - name: Trivy IaC config scan
+        if: github.event.inputs.action != 'destroy'
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Checkov IaC scan
+        if: github.event.inputs.action != 'destroy'
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          framework: terraform
+          compact: true
+          quiet: true
+
+      - name: Configure AWS credentials via OIDC (Terraform role)
+        if: secrets.AWS_TERRAFORM_ROLE_ARN != ''
+        id: aws-tf-auth
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Fail clearly if AWS_TERRAFORM_ROLE_ARN secret is not configured
+        if: secrets.AWS_TERRAFORM_ROLE_ARN == ''
+        run: |
+          echo "Set repository/environment secret AWS_TERRAFORM_ROLE_ARN (and configure an S3/DynamoDB remote backend) before running Terraform CD."
+          exit 1
+
+      - name: Terraform Init & Validate
+        run: |
+          terraform init
+          terraform validate
+
+      - name: Terraform Plan
+        if: github.event.inputs.action == 'plan'
+        run: terraform plan -var="environment=${{ github.event.inputs.environment }}" -input=false
+
+      - name: Terraform Apply
+        if: github.event.inputs.action == 'apply'
+        run: terraform apply -auto-approve -var="environment=${{ github.event.inputs.environment }}" -input=false
+
+      - name: FinOps Terraform Destroy
+        if: github.event.inputs.action == 'destroy'
+        run: terraform destroy -auto-approve -var="environment=${{ github.event.inputs.environment }}" -input=false

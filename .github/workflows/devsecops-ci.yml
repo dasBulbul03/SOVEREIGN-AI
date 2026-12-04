@@ -1,0 +1,256 @@
+name: DevSecOps CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-quality-gate:
+    name: App Lint, Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install JS & Python dependencies
+        run: |
+          npm ci
+          cd backend && uv sync --frozen --dev
+
+      - name: Run quality checks (ruff, mypy, pytest, eslint, tsc, vitest)
+        run: npm run check
+
+      - name: Run sandbox-runner unit tests (K8s Job mode & security checks)
+        run: |
+          python3 -m venv /tmp/sandbox-venv
+          /tmp/sandbox-venv/bin/pip install -r sandbox-runner/requirements.txt pytest
+          PYTHONPATH=sandbox-runner /tmp/sandbox-venv/bin/pytest sandbox-runner/test_app.py
+
+      - name: Run production build check
+        run: npm run build
+
+  sast-and-secrets:
+    name: Secrets & Filesystem Security Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret detection
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run Trivy filesystem SCA & secret scan
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          format: sarif
+          output: trivy-fs.sarif
+          ignore-unfixed: true
+
+      - name: Upload filesystem SARIF to GitHub Security
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+  terraform-iac-security:
+    name: Terraform Validate, Trivy & Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform format, init & validate
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+      - name: Run Trivy IaC misconfiguration scan
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Run Checkov IaC policy scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          framework: terraform
+          compact: true
+          quiet: true
+
+  kustomize-and-opa-policy-gate:
+    name: Kubernetes Kustomize & OPA Rego Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Conftest (OPA)
+        run: |
+          curl -sSL https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz | tar xz -C /usr/local/bin conftest
+
+      - name: Render Kustomize overlays & enforce SOVEREIGN-AI Rego policies
+        run: |
+          mkdir -p /tmp/rendered
+          kubectl kustomize deploy/k8s/overlays/local-k3d > /tmp/rendered/local-k3d.yaml
+          kubectl kustomize deploy/k8s/overlays/aws-k3s > /tmp/rendered/aws-k3s.yaml
+          kubectl kustomize deploy/monitoring > /tmp/rendered/monitoring.yaml
+          conftest test /tmp/rendered/local-k3d.yaml /tmp/rendered/aws-k3s.yaml --policy deploy/policies/opa/kubernetes.rego
+
+  container-build-scan-sign:
+    name: Build, Scan, SBOM & Sign (${{ matrix.service }})
+    needs: [app-quality-gate, sast-and-secrets, terraform-iac-security, kustomize-and-opa-policy-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: frontend
+            context: .
+            dockerfile: frontend/Dockerfile
+          - service: backend
+            context: ./backend
+            dockerfile: backend/Dockerfile
+          - service: sandbox-runner
+            context: ./sandbox-runner
+            dockerfile: sandbox-runner/Dockerfile
+          - service: sandbox-runtime
+            context: ./sandbox-image
+            dockerfile: sandbox-image/Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU for ARM64 Graviton builds
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure AWS credentials via OIDC (when ECR publish enabled)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.AWS_CI_ROLE_ARN != ''
+        id: aws-auth
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Login to Amazon ECR
+        if: steps.aws-auth.outcome == 'success'
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build local ARM64 container image for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/arm64
+          load: true
+          tags: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Scan built image with Trivy
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Upload image SARIF to GitHub Security
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.service }}.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.service }}
+          path: sbom-${{ matrix.service }}.spdx.json
+          retention-days: 14
+
+      - name: Push immutable ARM64 image to Amazon ECR
+        if: steps.ecr-login.outcome == 'success'
+        id: ecr-push
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          REPO_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'sovereign-ai-dev' }}
+        run: |
+          IMAGE_URI="${REGISTRY}/${REPO_PREFIX}/${{ matrix.service }}:sha-${GITHUB_SHA::12}"
+          docker tag "sovereign-ai/${{ matrix.service }}:sha-${GITHUB_SHA}" "${IMAGE_URI}"
+          docker push "${IMAGE_URI}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_URI}")
+          echo "image_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Cosign for keyless image signing
+        if: steps.ecr-push.outcome == 'success'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign pushed ECR image with Cosign (OIDC)
+        if: steps.ecr-push.outcome == 'success'
+        run: cosign sign --yes "${{ steps.ecr-push.outputs.image_digest }}"

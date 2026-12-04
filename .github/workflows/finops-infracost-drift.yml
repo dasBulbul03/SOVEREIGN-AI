@@ -1,0 +1,79 @@
+name: FinOps Infracost & Drift Detection
+
+on:
+  pull_request:
+    paths:
+      - "infra/terraform/**"
+      - "infra/terragrunt/**"
+  schedule:
+    - cron: "0 3 * * 1" # Weekly Monday 03:00 UTC drift check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  infracost-pr-estimate:
+    name: FinOps Infracost PR Estimate
+    if: github.event_name == 'pull_request' && secrets.INFRACOST_API_KEY != ''
+    runs-on: ubuntu-latest
+    env:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Infracost
+        uses: infracost/actions/setup@v3
+        with:
+          version: v0.10.x
+
+      - name: Generate Infracost JSON
+        run: |
+          infracost breakdown --path=infra/terraform \
+            --format=json \
+            --out-file=/tmp/infracost.json
+
+      - name: Post FinOps cost breakdown comment on PR
+        uses: infracost/actions/comment@v1
+        with:
+          path: /tmp/infracost.json
+          behavior: update
+
+  terraform-drift-detection:
+    name: Scheduled Terraform Drift Detection
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && secrets.AWS_TERRAFORM_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Detect infrastructure drift against AWS live state
+        id: drift
+        run: |
+          terraform init
+          set +e
+          terraform plan -detailed-exitcode -input=false
+          EXIT_CODE=$?
+          set -e
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "DRIFT DETECTED: live AWS state differs from Terraform code."
+            exit 1
+          fi
+          exit "$EXIT_CODE"
