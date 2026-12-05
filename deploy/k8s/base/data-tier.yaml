@@ -157,9 +157,14 @@ spec:
           volumeMounts:
             - name: qdrant-storage
               mountPath: /qdrant/storage
+            - name: qdrant-snapshots
+              mountPath: /qdrant/snapshots
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: qdrant-snapshots
+          emptyDir:
+            sizeLimit: 128Mi
         - name: tmp
           emptyDir:
             sizeLimit: 32Mi
