@@ -52,7 +52,7 @@ jobs:
 
       - name: Trivy IaC config scan
         if: github.event.inputs.action != 'destroy'
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: infra/terraform
@@ -68,19 +68,21 @@ jobs:
           compact: true
           quiet: true
 
+      - name: Verify AWS_TERRAFORM_ROLE_ARN secret is configured
+        env:
+          AWS_TERRAFORM_ROLE_ARN: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_TERRAFORM_ROLE_ARN" ]; then
+            echo "Set repository/environment secret AWS_TERRAFORM_ROLE_ARN (and configure an S3 remote backend) before running Terraform CD."
+            exit 1
+          fi
+
       - name: Configure AWS credentials via OIDC (Terraform role)
-        if: secrets.AWS_TERRAFORM_ROLE_ARN != ''
         id: aws-tf-auth
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
-
-      - name: Fail clearly if AWS_TERRAFORM_ROLE_ARN secret is not configured
-        if: secrets.AWS_TERRAFORM_ROLE_ARN == ''
-        run: |
-          echo "Set repository/environment secret AWS_TERRAFORM_ROLE_ARN (and configure an S3/DynamoDB remote backend) before running Terraform CD."
-          exit 1
 
       - name: Terraform Init & Validate
         run: |
