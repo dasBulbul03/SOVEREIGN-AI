@@ -238,8 +238,6 @@ jobs:
           category: trivy-${{ matrix.service }}
 
       - name: Enforce Trivy CRITICAL vulnerability gate
-        # Warn until upstream app lockfiles (next, cross-spawn, certifi, uv) are bumped in a dedicated PR
-        continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: sovereign-ai/${{ matrix.service }}:sha-${{ github.sha }}
