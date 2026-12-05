@@ -219,14 +219,44 @@ Implemented today:
 
 Known boundary: the Day 4 proof covers generated-code containers, not every host process or Docker control-plane action. The Docker controller is a privileged prototype boundary that needs dedicated-host or micro-VM isolation for production. See [Security and Sovereignty](docs/08-security-and-sovereignty.md).
 
+## Cloud-Native, DevSecOps, Observability & FinOps Deployment
+
+Beyond local Docker Compose, the repository includes a full Kubernetes + AWS + DevSecOps + FinOps platform stack:
+
+| Layer | Implementation | Location |
+|---|---|---|
+| **Kubernetes (No `docker.sock`)** | Kustomize base + `local-k3d` / `aws-k3s` overlays, Pod Security Standards (`restricted`), Calico zero-egress `NetworkPolicy`, and ephemeral Kubernetes-Job mode in `sandbox-runner` (`SANDBOX_BACKEND=kubernetes`) | [`deploy/k8s/`](deploy/k8s/base/kustomization.yaml), [`sandbox-runner/app.py`](sandbox-runner/app.py) |
+| **LGTM Observability & FinOps** | Internal FastAPI `/metrics` endpoint, Prometheus + alert rules, Loki + Promtail log aggregation, OpenCost namespace cost telemetry, and 3 provisioned Grafana Dashboards-as-Code | [`deploy/monitoring/`](deploy/monitoring/README.md) |
+| **GitOps & Policy-as-Code** | Wave-ordered ArgoCD applications, Kyverno `ClusterPolicy` admission rules (non-root, pinned tags, Cosign verification), and custom OPA/Conftest Rego policies | [`deploy/argocd/`](deploy/argocd/argocd-apps.yaml), [`deploy/policies/`](deploy/policies/opa/kubernetes.rego) |
+| **AWS `k3s` Infrastructure & FinOps** | Zero-EKS-fee `k3s` on Graviton ARM64, 3-tier zero-egress VPC, KMS rotation, immutable ECR, Secrets Manager, EFS, scale-to-zero Spot AI node, optional RDS (`rds.force_ssl=1`) + ALB/WAFv2, AWS Budgets, and DRY `dev`/`prod` Terragrunt stacks | [`infra/terraform/`](infra/terraform/README.md), [`infra/terragrunt/`](infra/terragrunt/root.hcl) |
+| **DevSecOps CI/CD** | GitHub Actions running `npm run check`, `sandbox-runner` tests, Gitleaks, Trivy FS/Config/Image (`CRITICAL` gate), Checkov, Kustomize + OPA Conftest, Syft SPDX SBOM, OIDC ECR push + Cosign signing, Infracost PR estimates, and weekly drift detection | [`.github/workflows/`](.github/workflows/devsecops-ci.yml) |
+
+### Run Locally on Kubernetes (Minikube / `k3d`, $0 Cloud Cost)
+
+See [`deploy/monitoring/README.md`](deploy/monitoring/README.md) and [`infra/terraform/README.md`](infra/terraform/README.md) for full details:
+
+```bash
+# Deploy application + zero-egress NetworkPolicies + LGTM Grafana/Prometheus/Loki/OpenCost
+kubectl apply -k deploy/k8s/overlays/local-k3d
+kubectl apply -k deploy/monitoring
+
+# Access UIs via port-forward
+kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 3000:80
+kubectl -n monitoring port-forward svc/grafana 3001:3000
+kubectl -n monitoring port-forward svc/prometheus 9090:9090
+```
+
 ## Repository layout
 
 ```text
 .
+├── .github/workflows/ DevSecOps CI, Terraform CD, Infracost & drift pipelines
 ├── frontend/          Next.js application and frontend tests
-├── backend/           FastAPI API, services, migrations, and tests
+├── backend/           FastAPI API, services, migrations, metrics, and tests
 ├── sandbox-image/     constrained generated-code runtime
-├── sandbox-runner/    internal ephemeral-container controller
+├── sandbox-runner/    internal Docker / Kubernetes-Job sandbox controller
+├── deploy/            Kustomize manifests, LGTM monitoring, Kyverno, OPA & ArgoCD
+├── infra/             AWS k3s Terraform modules and Terragrunt dev/prod stacks
 ├── demo/              deterministic workflow fixtures
 ├── demo-data/         Deterministic local demonstration inputs
 ├── docs/              Product, architecture, security, and delivery source of truth
