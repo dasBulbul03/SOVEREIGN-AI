@@ -56,4 +56,4 @@ metadata:
   labels:
     app.kubernetes.io/part-of: sovereign-ai
     finops.sovereign.ai/cost-center: observability
-    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce: privileged
