@@ -14,5 +14,8 @@
   },
   "devDependencies": {
     "turbo": "2.10.12"
+  },
+  "overrides": {
+    "cross-spawn": ">=7.1.0"
   }
 }

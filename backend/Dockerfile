@@ -13,7 +13,7 @@ RUN apt-get update \
 RUN groupadd --system app && useradd --system --gid app --create-home app
 
 COPY pyproject.toml uv.lock ./
-RUN pip install uv==0.9.10 && uv sync --frozen --no-dev --no-install-project
+RUN pip install uv==0.13.4 && uv sync --frozen --no-dev --no-install-project && pip uninstall -y uv
 
 COPY alembic.ini ./
 COPY alembic ./alembic

@@ -468,8 +468,9 @@ def health() -> dict[str, str]:
         headers, verify = _k8s_auth()
         try:
             resp = requests.get(
-                f"{K8S_API}/api/v1/namespaces/{K8S_NAMESPACE}",
+                f"{K8S_API}/apis/batch/v1/namespaces/{K8S_NAMESPACE}/jobs",
                 headers=headers,
+                params={"limit": 1},
                 verify=verify,
                 timeout=3,
             )
